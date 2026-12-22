@@ -537,6 +537,99 @@ const { context, get, calls, check, failures, tick } = env;
   env.evalIn('Core.closeModal()');
   await tick(40);
 
+  // 6d) Tipos de actividad: horas del mes, del mes anterior y del año, con el
+  //     porcentaje de cada tipo sobre el total y la fila de totales al pie.
+  const pctDemo = env.evalIn('[Core.formatPercent(300, 405), Core.formatPercent(90, 120), ' +
+    'Core.formatPercent(0, 120), Core.formatPercent(10, 0)].join(" | ")');
+  check('formato de porcentaje con coma decimal', pctDemo === '74,1 % | 75 % | 0 % | 0 %', pctDemo);
+
+  env.evalIn('Core.navigate("table:TiposActividad")');
+  await tick(120);
+  const tiposHtml = get('tableHost').innerHTML;
+  check('tipos: listado con los tres tipos',
+    /Programacion</.test(tiposHtml) && /Analisis</.test(tiposHtml) && /Soporte</.test(tiposHtml),
+    tiposHtml.slice(0, 320));
+  check('tipos: encabezados de horas',
+    /Horas Mes</.test(tiposHtml) && /Horas Mes Anterior</.test(tiposHtml) && /Horas Año</.test(tiposHtml),
+    tiposHtml.slice(0, 520));
+  check('tipos: los tres encabezados de horas ordenan',
+    ['minutosMes', 'minutosMesAnterior', 'minutosAnio'].every((field) =>
+      new RegExp('data-action="sort" data-field="' + field + '"').test(tiposHtml)),
+    tiposHtml.slice(0, 900));
+  const estilos = fs.readFileSync(path.join(root, 'Styles.html'), 'utf8');
+  check('porcentaje en linea a la derecha de la cifra',
+    /\.pct\s*\{[^}]*display:\s*inline/.test(estilos) && !/\.pct\s*\{[^}]*display:\s*block/.test(estilos),
+    (estilos.match(/\.pct\s*\{[^}]*\}/) || [''])[0]);
+  check('tipos: horas del mes con su porcentaje',
+    /1 h 30 min<\/span><span class="pct"[^>]*>75 %</.test(tiposHtml) &&
+    /30 min<\/span><span class="pct"[^>]*>25 %</.test(tiposHtml), tiposHtml.slice(0, 900));
+  check('tipos: horas del mes anterior con su porcentaje',
+    /1 h<\/span><span class="pct"[^>]*>80 %</.test(tiposHtml) &&
+    /15 min<\/span><span class="pct"[^>]*>20 %</.test(tiposHtml), tiposHtml.slice(0, 900));
+  check('tipos: horas del año con su porcentaje',
+    /5 h<\/span><span class="pct"[^>]*>74,1 %</.test(tiposHtml) &&
+    /14,8 %/.test(tiposHtml) && /11,1 %/.test(tiposHtml), tiposHtml.slice(0, 1200));
+  check('tipos: tipo sin horas en el mes muestra guion y 0 %',
+    /—<\/span><span class="pct"[^>]*>0 %</.test(tiposHtml), tiposHtml.slice(0, 1200));
+
+  const footerDe = (html) => {
+    const match = html.match(/<tfoot>[\s\S]*<\/tfoot>/);
+    return match ? match[0] : '';
+  };
+  const tiposFoot = footerDe(tiposHtml);
+  check('tipos: fila de totales al pie', /<td>Total<\/td>/.test(tiposFoot), tiposFoot.slice(0, 320));
+  check('tipos: totales por columna con su 100 %',
+    /2 h<\/span><span class="pct">100 %/.test(tiposFoot) &&
+    /1 h 15 min<\/span><span class="pct">100 %/.test(tiposFoot) &&
+    /6 h 45 min<\/span><span class="pct">100 %/.test(tiposFoot),
+    tiposFoot);
+
+  // El buscador recalcula totales y porcentajes sobre las filas que quedan.
+  get('tableSearch').value = 'Analisis';
+  get('tableSearch').dispatch('input');
+  const tiposFiltro = get('tableHost').innerHTML;
+  check('tipos: la busqueda recalcula el total',
+    !/Programacion/.test(tiposFiltro) &&
+    /30 min<\/span><span class="pct"[^>]*>100 %/.test(tiposFiltro) &&
+    /30 min<\/span><span class="pct">100 %/.test(footerDe(tiposFiltro)),
+    footerDe(tiposFiltro));
+  get('tableSearch').value = '';
+  get('tableSearch').dispatch('input');
+
+  // Ordenar por horas: encabezado activo y el pie siempre al final.
+  context.TablesPage.sortBy('minutosMes');
+  const tiposOrden = get('tableHost').innerHTML;
+  check('tipos: ordenar por Horas Mes',
+    /th-sort is-active"[^>]*data-field="minutosMes"/.test(tiposOrden) &&
+    tiposOrden.indexOf('Programacion') < tiposOrden.indexOf('Analisis') &&
+    tiposOrden.indexOf('Analisis') < tiposOrden.indexOf('Soporte'),
+    tiposOrden.slice(0, 700));
+  check('tipos: el pie sigue al final tras ordenar',
+    /<\/tbody><tfoot><tr><td>Total<\/td>/.test(tiposOrden) && /6 h 45 min</.test(tiposOrden),
+    tiposOrden.slice(-360));
+  context.TablesPage.sortBy('minutosMes');
+  context.TablesPage.sortBy('minutosMes');
+
+  // El editor del tipo no manda las horas: sólo la columna editable.
+  context.TablesPage.openEditor({ _row: 2, tipo: 'Programacion', minutosMes: 90, minutosMesAnterior: 0, minutosAnio: 300 });
+  const tipoPanel = get('modalRoot').querySelector('.modal-panel');
+  tipoPanel.querySelector('#f_tipo').value = 'Programacion web';
+  const beforeTipoSave = calls.length;
+  tipoPanel.querySelector('#rowForm').dispatch('submit');
+  await tick(160);
+  const savedTipo = calls.slice(beforeTipoSave).find((c) => c[0] === 'apiSaveTableRow');
+  check('tipos: guarda solo el tipo, sin las horas calculadas',
+    !!savedTipo && savedTipo[1][0] === 'TiposActividad' && savedTipo[1][1].tipo === 'Programacion web' &&
+    savedTipo[1][1].minutosMes === undefined && savedTipo[1][1].minutosAnio === undefined,
+    JSON.stringify(savedTipo && savedTipo[1]));
+  check('tipos: modal cerrado tras guardar', get('modalRoot').innerHTML === '', get('modalRoot').innerHTML.slice(0, 60));
+
+  // Las tablas sin columnas de porcentaje (Proyectos) no llevan pie de totales.
+  env.evalIn('Core.navigate("table:Proyectos")');
+  await tick(120);
+  check('Proyectos sin fila de totales', !/<tfoot>/.test(get('tableHost').innerHTML),
+    get('tableHost').innerHTML.slice(-260));
+
   // 7) Entradas: filtros y listado.
   env.evalIn('Core.navigate("entries")');
   await tick(120);

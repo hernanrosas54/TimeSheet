@@ -48,6 +48,12 @@ Comprueba, entre otras cosas:
   diálogo con validación de campos obligatorios.
 - Orden de las columnas calculadas de Proyectos: primer clic descendente, segundo
   ascendente y tercero quita el orden.
+- Listado de Tipos de actividad: las horas del mes, del mes anterior y del año
+  llevan a la derecha el porcentaje del tipo sobre el total de la columna, los
+  tres encabezados son botones de orden y la tabla cierra con una fila **Total**
+  al pie (suma y 100 % por columna); porcentajes y totales se recalculan al
+  filtrar con el buscador, las tablas sin columnas de porcentaje (Proyectos) no
+  llevan ese pie y al guardar un tipo no se envían las horas calculadas.
 - Drill down de Proyectos: la flecha ▾ junto al número abre el detalle con las
   horas del mes, del mes anterior y del año, los registros agrupados por mes
   (del actual hacia el pasado, con el día 1 primero) y la paginación de 100 en
@@ -60,5 +66,5 @@ Comprueba, entre otras cosas:
 - Arranque con un código recordado que ya no está en `usuarios`: el cliente
   descarta el código, lo borra de `localStorage` y muestra la identificación.
 
-Salida esperada: `Todas las comprobaciones pasaron.` (170 comprobaciones) y código
+Salida esperada: `Todas las comprobaciones pasaron.` (187 comprobaciones) y código
 de salida 0.

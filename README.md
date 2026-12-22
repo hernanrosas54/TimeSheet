@@ -45,6 +45,10 @@ Usuarios y Tipos de Actividad).
   calculadas desde la hoja `Tiempos` (no se almacenan). Los encabezados
   **Horas Mes**, **Horas Mes Anterior** y **Horas Año** se ordenan al hacer clic:
   primer clic de mayor a menor, segundo de menor a mayor y tercero quita el orden.
+- **Tipos de actividad** con las mismas tres columnas de horas y, a la derecha de
+  cada valor, el porcentaje que ese tipo representa sobre el total de la columna.
+  La tabla cierra con una fila **Total** al pie con la suma y el 100 % de cada
+  columna; porcentajes y totales se recalculan cuando el buscador filtra filas.
 - **Detalle del proyecto (drill down)**: la flecha **▾** junto al número abre una
   vista con las horas del mes en curso, del mes anterior y del año, y los
   registros agrupados por mes (del actual hacia el pasado, del día 1 en
@@ -71,6 +75,7 @@ Usuarios y Tipos de Actividad).
 | `supabase/migrations/0003_api_tiempos.sql` | Vista `tiempos_detalle` y RPC de registros de tiempo. |
 | `supabase/migrations/0004_api_tablas.sql` | RPC de tablas maestras (Clientes, Proyectos, Usuarios, Tipos) y detalle de proyecto. |
 | `supabase/migrations/0005_auth.sql` | Identidad por código de usuario, esquemas y `api_bootstrap`. |
+| `supabase/migrations/0006_horas_tipos.sql` | Horas por tipo de actividad (mes, mes anterior y año) con su porcentaje en el listado. |
 | `supabase/seed_minimo.sql` | Datos de ejemplo para la primera prueba (no es migración). |
 | `supabase/datos_reales.sql` | Volcado de los datos reales de la hoja (catálogos + 1991 tiempos). Se pega en el editor SQL. |
 | `supabase/datos_reales.INFORME.md` | Ajustes aplicados al migrar la hoja y comprobación de totales por proyecto. |
@@ -92,7 +97,7 @@ Usuarios y Tipos de Actividad).
 
 ## Puesta en marcha
 
-1. Crear el proyecto de Supabase y aplicar `supabase/migrations/0001` → `0005` en
+1. Crear el proyecto de Supabase y aplicar `supabase/migrations/0001` → `0006` en
    orden (editor SQL o `supabase db push`).
 2. Escribir la URL y la clave pública del proyecto (`sb_publishable_…` o la anon
    clásica `eyJ…`) en `window.SUPABASE_CONFIG` (`Index.html`).
@@ -102,7 +107,7 @@ Usuarios y Tipos de Actividad).
 
 ```powershell
 clasp -u hrosas push -f                         # sube los 15 archivos del proyecto
-node tests/client.smoke.js                      # 170 comprobaciones del cliente
+node tests/client.smoke.js                      # 187 comprobaciones del cliente
 ```
 
 Los detalles de la migración (mapa de RPC, seguridad, verificación con

@@ -273,6 +273,27 @@
     background: #f8fafc;
   }
 
+  /* Fila de totales al pie (tablas con columnas de porcentaje) */
+  table.data tfoot td {
+    padding: 0.5rem 0.7rem;
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
+    font-weight: 700;
+    color: #0f172a;
+    vertical-align: middle;
+  }
+
+  /* Porcentaje a la derecha de la cifra (Horas Mes, Horas Mes Anterior, …) */
+  .pct {
+    display: inline;
+    margin-left: 0.4rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: #64748b;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
   .num {
     text-align: right;
     font-variant-numeric: tabular-nums;
@@ -320,6 +341,13 @@
     cursor: pointer;
   }
 
+  /* El botón ocupa todo el ancho de la celda: se ordena con clic en cualquier
+     punto del encabezado, no sólo sobre el texto ni sobre la flecha. */
+  .th-num .th-sort {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
   .th-sort:hover,
   .th-sort:focus,
   .th-sort.is-active {
@@ -328,8 +356,8 @@
   }
 
   .th-sort-arrow {
-    font-size: 0.7rem;
-    opacity: 0.5;
+    font-size: 0.78rem;
+    opacity: 0.75;
   }
 
   .th-sort.is-active .th-sort-arrow {

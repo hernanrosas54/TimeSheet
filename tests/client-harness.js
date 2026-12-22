@@ -27,7 +27,7 @@ class FakeElement {
     this.tagName = (tag || 'div').toUpperCase();
     this.value = '';
     this.textContent = '';
-    this.innerHTML = '';
+    this._innerHTML = '';
     this.dataset = {};
     this.style = {};
     this.attributes = {};
@@ -36,6 +36,15 @@ class FakeElement {
     this.listeners = {};
     this.disabled = false;
     this.checked = false;
+  }
+  // Como en el navegador: asignar innerHTML reemplaza los hijos, así que los
+  // elementos que devolvió querySelector dejan de valer (y sus listeners con
+  // ellos). Sin esto, dos editores seguidos compartían el mismo #rowForm.
+  get innerHTML() { return this._innerHTML; }
+  set innerHTML(html) {
+    this._innerHTML = String(html == null ? '' : html);
+    this._stubs = new Map();
+    this.children = [];
   }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
   removeEventListener(type, fn) {
@@ -119,6 +128,18 @@ function bootstrapData() {
           { field: 'minutosMes', label: 'Horas Mes', type: 'number', input: 'none', computed: true, sortable: true, readOnlyOnEdit: true, title: 'Horas dedicadas en noviembre 2026' },
           { field: 'minutosMesAnterior', label: 'Horas Mes Anterior', type: 'number', input: 'none', computed: true, sortable: true, readOnlyOnEdit: true, title: 'Horas dedicadas en octubre 2026' },
           { field: 'minutosAnio', label: 'Horas Año', type: 'number', input: 'none', computed: true, sortable: true, readOnlyOnEdit: true, title: 'Horas dedicadas en el año 2026' }
+        ]
+      },
+      // Tipos de actividad: como en 0006_horas_tipos.sql, las tres columnas de
+      // horas llevan "percent": true (el cliente pinta el % y el pie con totales).
+      TiposActividad: {
+        name: 'TiposActividad', key: 'tipo', autoKey: false, labelField: 'tipo',
+        computedFields: ['minutosMes', 'minutosMesAnterior', 'minutosAnio'],
+        columns: [
+          { field: 'tipo', label: 'Tipo de Actividad', type: 'text', input: 'text', required: true, readOnlyOnEdit: false, computed: false, sortable: false, hint: '' },
+          { field: 'minutosMes', label: 'Horas Mes', type: 'number', input: 'none', computed: true, sortable: true, readOnlyOnEdit: true, percent: true, title: 'Horas dedicadas en noviembre 2026' },
+          { field: 'minutosMesAnterior', label: 'Horas Mes Anterior', type: 'number', input: 'none', computed: true, sortable: true, readOnlyOnEdit: true, percent: true, title: 'Horas dedicadas en octubre 2026' },
+          { field: 'minutosAnio', label: 'Horas Año', type: 'number', input: 'none', computed: true, sortable: true, readOnlyOnEdit: true, percent: true, title: 'Horas dedicadas en el año 2026' }
         ]
       }
     },
@@ -207,11 +228,29 @@ const backend = {
   },
   apiListTable(table) {
     calls.push(['apiListTable', [table]]);
+    const schemas = bootstrapData().schemas;
+    if (String(table) === 'TiposActividad') {
+      // Igual que 0006_horas_tipos.sql: cada tipo con sus minutos del mes, del
+      // mes anterior y del año (el total y el % los calcula el cliente).
+      return {
+        ok: true,
+        data: {
+          table: table,
+          schema: schemas.TiposActividad,
+          rows: [
+            { _row: 2, tipo: 'Programacion', minutosMes: 90, minutosMesAnterior: 0, minutosAnio: 300 },
+            { _row: 3, tipo: 'Analisis', minutosMes: 30, minutosMesAnterior: 60, minutosAnio: 60 },
+            { _row: 4, tipo: 'Soporte', minutosMes: 0, minutosMesAnterior: 15, minutosAnio: 45 }
+          ],
+          clients: []
+        }
+      };
+    }
     return {
       ok: true,
       data: {
         table: table,
-        schema: bootstrapData().schemas.Proyectos,
+        schema: schemas.Proyectos,
         rows: [
           { _row: 2, numero: '15', nombre: 'Sitio web', numeroCliente: '1', clienteNombre: 'Acme', activo: true, fechaCreacion: '2026-01-05', minutosMes: 90, minutosMesAnterior: 0, minutosAnio: 300 },
           { _row: 3, numero: '7', nombre: 'App móvil', numeroCliente: '1', clienteNombre: 'Acme', activo: true, fechaCreacion: '2026-02-10', minutosMes: 240, minutosMesAnterior: 30, minutosAnio: 600 },

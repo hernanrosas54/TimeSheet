@@ -72,7 +72,7 @@ Todo debe salir `IGUAL`. Si alguno sale `DIFERENTE`, repetir
 ## Pasos posteriores al push (una sola vez)
 
 0. **Backend en Supabase** (necesario desde la migración): aplicar
-   `supabase/migrations/0001` → `0005` en orden y escribir la URL y la clave
+   `supabase/migrations/0001` → `0006` en orden y escribir la URL y la clave
    pública del proyecto (`sb_publishable_…` o la anon clásica) en
    `window.SUPABASE_CONFIG` de `Index.html` **antes** del push.
    Si el bloque sigue con los valores de ejemplo, la app avisa «Falta configurar
@@ -157,5 +157,5 @@ y reemplazar el `href` del `<link type="image/svg+xml">` en `Index.html`.
 ## Pruebas locales antes de cada push
 
 ```powershell
-node tests/client.smoke.js   # 170 comprobaciones del cliente (debe salir EXIT=0)
+node tests/client.smoke.js   # 187 comprobaciones del cliente (debe salir EXIT=0)
 ```

@@ -24,9 +24,10 @@ lógica de negocio sigue viviendo en SQL, igual que antes vivía en `Api.gs`.
 | `supabase/migrations/0003_api_tiempos.sql` | Vista `tiempos_detalle` y RPC de registros de tiempo. |
 | `supabase/migrations/0004_api_tablas.sql` | RPC de tablas maestras y detalle de proyecto. |
 | `supabase/migrations/0005_auth.sql` | Identidad por código de usuario y `api_bootstrap`. |
+| `supabase/migrations/0006_horas_tipos.sql` | Horas por tipo de actividad (mes, mes anterior y año) con su porcentaje en el listado. |
 | Cliente (`ClientCore.html` y parciales) | Llamadas `fetch` a las RPC; sin `google.script.run`. |
 | `Index.html` | Bloque `window.SUPABASE_CONFIG` (falta rellenarlo). |
-| Pruebas | `node tests/client.smoke.js` → 170 comprobaciones, incluidas las firmas de cada RPC contra el SQL. |
+| Pruebas | `node tests/client.smoke.js` → 187 comprobaciones, incluidas las firmas de cada RPC contra el SQL. |
 
 **Pendiente:** el proyecto de Supabase ya está creado (cuenta `hernanrosas54`,
 región `us-east-1`), pero las migraciones **aún no se han ejecutado** contra la
@@ -47,7 +48,7 @@ puesta en marcha (clave pública y migraciones) son lo primero.
    Cualquiera de las dos sirve en `window.SUPABASE_CONFIG.anonKey`; el cliente
    detecta el tipo y manda `Authorization: Bearer` solo cuando la clave es un
    JWT. **Nunca** la `service_role` / `sb_secret_…`: esa se salta las RLS.
-2. Aplicar las migraciones **en orden** (0001 → 0005). Con el editor SQL de
+2. Aplicar las migraciones **en orden** (0001 → 0006). Con el editor SQL de
    Supabase basta pegar cada archivo y ejecutarlo; con CLI:
 
    ```powershell
@@ -113,15 +114,15 @@ puesta en marcha (clave pública y migraciones) son lo primero.
 
 - **Tablas:** RLS activo y `revoke all … from anon, authenticated` en las seis
   tablas (`clientes`, `proyectos`, `usuarios`, `tipos_actividad`, `tiempos`,
-  `recurrentes`) y en la vista `tiempos_detalle`. Con la clave p�blica no se puede
+  `recurrentes`) y en la vista `tiempos_detalle`. Con la clave pública no se puede
   hacer `GET /rest/v1/tiempos`: solo se entra por las RPC.
 - **RPC públicas:** las once funciones `api_*` son `SECURITY DEFINER` con
   `set search_path = public, pg_temp` y son las únicas con
   `grant execute … to anon, authenticated`.
 - **Helpers internos:** `0002` cierra todas sus utilidades
-  (`revoke … from public, anon, authenticated`) y `0003`–`0005` hacen lo mismo
+  (`revoke … from public, anon, authenticated`) y `0003`–`0006` hacen lo mismo
   con `registro_json`, `buscar_proyecto`, `catalogo_*`, `guardar_*`,
-  `identidad_json`, `build_client_schemas`, `codigo_cabecera`, etc. Sin esto,
+  `identidad_json`, `build_client_schemas`, `codigo_cabecera`, `columna_porcentaje`, etc. Sin esto,
   Supabase concede `EXECUTE` a `anon` por omisión y PostgREST las expondría en
   `/rest/v1/rpc`.
 - **Clave pública (publishable o anon):** es pública por diseño; lo que protege
@@ -156,6 +157,24 @@ responde HTTP 400 con `{ "message": "…" }`; `Core.call` convierte ese mensaje 
 un `Error` normal, así que los `mostrarError`/`toast` del cliente siguen mostrando
 el texto de `public.exigir(...)` tal cual.
 
+## Horas por tipo de actividad (0006)
+
+El listado de **Tipos de actividad** muestra tres columnas calculadas, igual que
+**Proyectos**: `minutosMes`, `minutosMesAnterior` y `minutosAnio`. La suma la hace
+el SQL (el listado no trae todos los `tiempos` al cliente):
+
+- `api_list_table('TiposActividad')` suma `tiempos.minutos` agrupados por
+  `tipo_actividad` (mes en curso, mes anterior completo y año en curso) y añade
+  esas tres claves a cada fila.
+- `build_client_schemas` añade las tres columnas con el helper
+  `columna_porcentaje(...)`, que es `columna_calculada` (tipo `number`,
+  `computed: true`, `sortable: true`) más `"percent": true`.
+- El cliente (`ClientTables.html`) lee `percent`: pinta a la derecha de cada
+  valor su porcentaje sobre el total de esa columna, calcula la fila **Total**
+  al pie (suma y 100 %) y recalcula ambos al filtrar con el buscador. Las tablas
+  sin columnas con `percent` (Proyectos, Clientes, Usuarios, Tiempos) no llevan
+  pie. Los campos calculados no se envían al guardar (`computedFields`).
+
 ## Verificar el backend sin el navegador
 
 Con `curl` (o `Invoke-RestMethod`) contra el proyecto real, sustituyendo `<url>`,
@@ -180,12 +199,15 @@ Comprobaciones que conviene hacer una vez:
    `api_day_entries` responde 400 con «Usuario no autorizado. Debes pertenecer a
    la tabla de Usuarios para usar la aplicación.», y `api_bootstrap` sigue
    respondiendo 200 con `identity.reason = 'IDENTIFY'` y la lista de usuarios.
-2. `GET <url>/../rest/v1/tiempos` con la clave p�blica responde 401/403 (RLS + revoke).
+2. `GET <url>/../rest/v1/tiempos` con la clave pública responde 401/403 (RLS + revoke).
 3. `POST …/rpc/catalogo_proyectos` y `…/rpc/guardar_proyecto` responden 401/403
    (helpers internos cerrados). Si responden datos, faltan los `revoke` de
    `0004`.
 4. `api_bootstrap` con código válido debe traer `app`, `identity`, `schemas`,
    `users`, `projects`, `clients`, `activityTypes`, `recurrentes` y `defaults`.
+5. `api_list_table` con `{"tabla":"TiposActividad"}` debe devolver en cada fila
+   `minutosMes`, `minutosMesAnterior` y `minutosAnio` (números, `0` si el tipo no
+   tiene horas). Si faltan, no se aplicó `0006_horas_tipos.sql`.
 
 ## Limitaciones conocidas
 
@@ -215,8 +237,8 @@ Comprobaciones que conviene hacer una vez:
 
 ## Pendientes
 
-1. Crear el proyecto de Supabase y aplicar 0001 → 0005.
-2. Copiar URL y clave p�blica a `window.SUPABASE_CONFIG` en `Index.html`.
+1. Crear el proyecto de Supabase y aplicar 0001 → 0006.
+2. Copiar URL y clave pública a `window.SUPABASE_CONFIG` en `Index.html`.
 3. Pasar los datos de la hoja `Control de Tiempo` a las tablas.
 4. Decidir si se endurece `api_delete_time_entry` con el dueño del registro.
 5. Retirar los `.gs` que ya no hagan falta y actualizar `DEPLOY.md`.

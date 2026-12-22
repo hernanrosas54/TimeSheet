@@ -164,6 +164,18 @@ const Core = (function () {
     return hours + ' h ' + pad2(mins) + ' min';
   }
 
+  /**
+   * Porcentaje (0 a 100) de una parte sobre un total, con un decimal y coma
+   * decimal: 75 %, 74,1 %. Sin total (o parte 0) devuelve "0 %".
+   */
+  function formatPercent(part, whole) {
+    const total = Number(whole) || 0;
+    if (!total) return '0 %';
+    const value = Math.round((Number(part) || 0) * 1000 / total) / 10;
+    const text = value.toFixed(1).replace('.', ',');
+    return (text.slice(-2) === ',0' ? text.slice(0, -2) : text) + ' %';
+  }
+
   function formatDateEs(iso) {
     const text = String(iso || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return text || '—';
@@ -600,6 +612,7 @@ const Core = (function () {
     escapeHtml: escapeHtml,
     normalize: normalize,
     formatMinutes: formatMinutes,
+    formatPercent: formatPercent,
     formatDateEs: formatDateEs,
     formatDateLong: formatDateLong,
     weekdayName: weekdayName,

@@ -41,7 +41,7 @@ window.TablesPage = (function () {
       return 'Haz clic en el nombre para editar el usuario. El código debe tener exactamente 2 letras y es el que se elige al entrar en la aplicación.';
     }
     if (name === 'TiposActividad') {
-      return 'Haz clic en el tipo para editarlo. Esta lista alimenta el desplegable de tipos de actividad y la validación de la tabla Tiempos.';
+      return 'Haz clic en el tipo para editarlo. Esta lista alimenta el desplegable de tipos de actividad y la validación de la tabla Tiempos. Las horas se calculan desde la tabla Tiempos y el porcentaje de cada tipo es sobre el total de las filas mostradas, que aparece en la última fila. Haz clic en los encabezados de Horas Mes, Horas Mes Anterior u Horas Año para ordenar de mayor a menor y ver qué tipo de actividad consume más tiempo.';
     }
     return '';
   }
@@ -123,7 +123,33 @@ window.TablesPage = (function () {
     return column.field === schema.labelField;
   }
 
-  function cellValue(row, column) {
+  /** Suma de cada columna con porcentaje sobre las filas que se están viendo. */
+  function columnTotals(rows, schema) {
+    const totals = {};
+    (schema.columns || []).forEach(function (column) {
+      if (!column.percent) return;
+      totals[column.field] = rows.reduce(function (sum, row) {
+        return sum + (Number(row[column.field]) || 0);
+      }, 0);
+    });
+    return totals;
+  }
+
+  /** Pie de la tabla: total de las columnas de horas con su 100 %. */
+  function totalsRowHtml(totals, schema) {
+    const cells = (schema.columns || []).map(function (column) {
+      if (column.percent) {
+        const total = totals[column.field] || 0;
+        return '<td class="num"><span class="num" title="Total de la columna">' +
+          Core.escapeHtml(Core.formatMinutes(total)) + '</span>' +
+          '<span class="pct">' + (total ? '100 %' : '—') + '</span></td>';
+      }
+      return '<td>' + (isLabelColumn(column) ? 'Total' : '') + '</td>';
+    }).join('');
+    return '<tfoot><tr>' + cells + '</tr></tfoot>';
+  }
+
+  function cellValue(row, column, totals) {
     const value = row[column.field];
 
     // En Proyectos la flecha junto al número abre el detalle (drill down) del proyecto.
@@ -141,9 +167,13 @@ window.TablesPage = (function () {
     if (column.computed) {
       const minutes = Number(value) || 0;
       const hint = Core.escapeHtml(column.title || column.label);
-      if (!minutes) return '<span class="text-slate-400" title="' + hint + '">—</span>';
+      const pct = column.percent
+        ? '<span class="pct" title="Porcentaje sobre el total de las horas mostradas">' +
+          Core.escapeHtml(Core.formatPercent(minutes, (totals || {})[column.field])) + '</span>'
+        : '';
+      if (!minutes) return '<span class="text-slate-400" title="' + hint + '">—</span>' + pct;
       return '<span class="num" title="' + hint + '">' + Core.escapeHtml(Core.formatMinutes(minutes)) +
-        '</span>';
+        '</span>' + pct;
     }
 
     if (column.type === 'boolean') {
@@ -217,16 +247,21 @@ window.TablesPage = (function () {
     }
 
     const header = schema.columns.map(headerCell).join('');
+    const totals = columnTotals(rows, schema);
+    const foot = schema.columns.some(function (column) {
+      return column.percent;
+    }) ? totalsRowHtml(totals, schema) : '';
 
     const body = rows.map(function (row) {
       const cells = schema.columns.map(function (column) {
         const cellClass = column.computed ? ' class="num"' : '';
-        return '<td' + cellClass + '>' + cellValue(row, column) + '</td>';
+        return '<td' + cellClass + '>' + cellValue(row, column, totals) + '</td>';
       }).join('');
       return '<tr>' + cells + '</tr>';
     }).join('');
 
-    host.innerHTML = '<table class="data"><thead><tr>' + header + '</tr></thead><tbody>' + body + '</tbody></table>';
+    host.innerHTML = '<table class="data"><thead><tr>' + header + '</tr></thead><tbody>' + body +
+      '</tbody>' + foot + '</table>';
 
     host.querySelectorAll('[data-action="edit"]').forEach(function (link) {
       link.addEventListener('click', function (event) {
