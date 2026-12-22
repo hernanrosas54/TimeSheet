@@ -11,7 +11,7 @@ const Core = (function () {
     projects: [],
     clients: [],
     activityTypes: [],
-    // Actividades recurrentes (hoja Recurrentes) para los atajos de carga.
+    // Actividades recurrentes (tabla Recurrentes) para los atajos de carga.
     recurrentes: [],
     users: [],
     defaults: {},
@@ -23,24 +23,131 @@ const Core = (function () {
   const $$ = (selector, root) => Array.prototype.slice.call((root || document).querySelectorAll(selector));
 
   /* ------------------------------------------------------------ Servidor */
-  function call(name) {
-    const args = Array.prototype.slice.call(arguments, 1);
-    return new Promise((resolve, reject) => {
-      const runner = google.script.run
-        .withSuccessHandler((response) => {
-          if (response && response.ok) {
-            resolve(response.data);
-          } else {
-            reject(new Error((response && response.error) || 'Error inesperado del servidor.'));
-          }
-        })
-        .withFailureHandler((error) => {
-          reject(new Error((error && error.message) || 'No se pudo conectar con el servidor.'));
-        });
+  /*
+   * El navegador llama directo a Supabase (Camino B): cada método de la API
+   * (apiBootstrap, apiDayEntries, …) es una función RPC de Postgres
+   * (api_bootstrap, api_day_entries, …) que devuelve exactamente el JSON que
+   * espera el cliente. Ver supabase/migrations y MIGRACION-SUPABASE.md.
+   *
+   * No hay Supabase Auth: el código de usuario (2 letras) se recuerda en este
+   * navegador y viaja en la cabecera "x-codigo-usuario" de cada llamada; la
+   * RPC lo valida contra la tabla Usuarios (current_codigo en 0005_auth.sql).
+   */
+  const CODE_KEY = 'timesheet.codigoUsuario';
+  let codigoUsuario = '';
 
-      runner[name].apply(runner, args);
-    });
+  function loadUserCode() {
+    try {
+      codigoUsuario = String(window.localStorage.getItem(CODE_KEY) || '').toUpperCase();
+    } catch (error) {
+      codigoUsuario = '';
+    }
+    return codigoUsuario;
   }
+
+  function getUserCode() {
+    return codigoUsuario;
+  }
+
+  /** Recuerda (o borra, con cadena vacía) el código de usuario del navegador. */
+  function setUserCode(code) {
+    codigoUsuario = String(code || '').toUpperCase();
+    try {
+      if (codigoUsuario) window.localStorage.setItem(CODE_KEY, codigoUsuario);
+      else window.localStorage.removeItem(CODE_KEY);
+    } catch (error) {
+      // Navegador sin localStorage: la elección dura solo esta pestaña.
+    }
+    return codigoUsuario;
+  }
+
+  // Método del cliente -> función RPC y nombre de sus parámetros en Postgres.
+  // El orden de "params" es el de los argumentos posicionales de Core.call.
+  const RPC = {
+    apiBootstrap: { fn: 'api_bootstrap', params: [] },
+    apiIdentifyUser: { fn: 'api_identify_user', params: ['codigo'] },
+    apiForgetIdentity: { fn: 'api_forget_identity', params: [] },
+    apiDayEntries: { fn: 'api_day_entries', params: ['fecha'] },
+    apiSaveTimeEntry: { fn: 'api_save_time_entry', params: ['payload'] },
+    apiListEntries: { fn: 'api_list_entries', params: ['filtros'] },
+    apiDeleteTimeEntry: { fn: 'api_delete_time_entry', params: ['p_row'] },
+    apiListTable: { fn: 'api_list_table', params: ['tabla'] },
+    apiSaveTableRow: { fn: 'api_save_table_row', params: ['p_tabla', 'p_fila'] },
+    apiDeleteTableRow: { fn: 'api_delete_table_row', params: ['p_tabla', 'p_clave'] },
+    apiProjectDetail: { fn: 'api_project_detail', params: ['numero', 'page'] }
+  };
+
+  function supabaseConfig() {
+    const config = window.SUPABASE_CONFIG || {};
+    const url = String(config.url || '').replace(/\/+$/, '');
+    const key = String(config.anonKey || '');
+    if (!url || !key || /^https:\/\/reemplaza/i.test(url) || /^reemplaza/i.test(key)) {
+      throw new Error('Falta configurar Supabase: define window.SUPABASE_CONFIG (url y anonKey) en Index.html.');
+    }
+    return { url: url, key: key };
+  }
+
+  // Cabeceras de autenticación del proyecto. La clave pública puede ser la
+  // nueva «publishable» (sb_publishable_…) o la anon clásica (un JWT eyJ…):
+  //   * publishable: NO es un JWT; Supabase pide mandarla sólo en "apikey".
+  //     Ponerla en "Authorization: Bearer" hace fallar la verificación del
+  //     token en PostgREST.
+  //   * anon clásica: se manda en las dos cabeceras, como en supabase-js.
+  function authHeaders(key) {
+    const headers = { apikey: key };
+    if (String(key).indexOf('sb_publishable_') !== 0) {
+      headers.Authorization = 'Bearer ' + key;
+    }
+    return headers;
+  }
+
+  async function call(name) {
+    const spec = RPC[name];
+    if (!spec) throw new Error('Método sin migrar a Supabase: ' + name);
+
+    const args = Array.prototype.slice.call(arguments, 1);
+    const body = {};
+    spec.params.forEach(function (param, index) {
+      body[param] = args[index];
+    });
+
+    const config = supabaseConfig();
+    let response;
+    try {
+      response = await fetch(config.url + '/rest/v1/rpc/' + spec.fn, {
+        method: 'POST',
+        headers: Object.assign(authHeaders(config.key), {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'x-codigo-usuario': codigoUsuario
+        }),
+        body: JSON.stringify(body)
+      });
+    } catch (error) {
+      throw new Error('No se pudo conectar con el servidor.');
+    }
+
+    const text = await response.text();
+    let payload = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch (error) {
+        payload = null;
+      }
+    }
+
+    if (!response.ok) {
+      const message = (payload && (payload.message || payload.error_description || payload.hint)) ||
+        ('Error ' + response.status + ' del servidor.');
+      throw new Error(message);
+    }
+
+    // Las RPC devuelven directamente el JSON de datos (sin envoltura ok/data).
+    return payload;
+  }
+
+  loadUserCode();
 
   /* ------------------------------------------------------------ Formato */
   function pad2(num) {
@@ -486,6 +593,9 @@ const Core = (function () {
     $: $,
     $$: $$,
     call: call,
+    rpc: RPC,
+    getUserCode: getUserCode,
+    setUserCode: setUserCode,
     toast: toast,
     escapeHtml: escapeHtml,
     normalize: normalize,

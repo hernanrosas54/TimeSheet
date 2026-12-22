@@ -1,6 +1,7 @@
 /**
  * Prueba de humo del cliente (temporal): ejecuta los parciales HTML en Node
- * con un DOM simulado y un backend falso de google.script.run.
+ * con un DOM simulado, un fetch falso que enruta las RPC de Supabase a un
+ * backend falso y un localStorage en memoria.
  */
 const fs = require('fs');
 const vm = require('vm');
@@ -102,7 +103,8 @@ function entry(overrides) {
 
 function bootstrapData() {
   return {
-    app: { title: 'Control de Tiempo', today: '2026-11-04', roundMinutes: 10, spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/x' },
+    // En Supabase no hay hoja de cálculo: el enlace queda oculto.
+    app: { title: 'Control de Tiempo', today: '2026-11-04', roundMinutes: 10, spreadsheetUrl: '' },
     identity: { email: 'jp@example.com', emailVisible: true, user: { codigo: 'JP', nombre: 'Juan Perez' }, source: 'email', reason: '', availableUsers: [], hasUsers: true },
     schemas: {
       Proyectos: {
@@ -137,10 +139,28 @@ function bootstrapData() {
 }
 
 
+/**
+ * Identidad como la arma 0005_auth.sql: el código llega en la cabecera
+ * "x-codigo-usuario"; si no hay usuario, el arranque trae solo app, identity
+ * y schemas (sin catálogos), igual que bootstrap_json(null).
+ */
+function identityJson(code) {
+  const base = bootstrapData();
+  if (code === 'JP') return base;
+  return {
+    app: base.app,
+    identity: {
+      email: '', emailVisible: false, user: null, source: '', reason: 'IDENTIFY',
+      availableUsers: [{ codigo: 'JP', nombre: 'Juan Perez' }], hasUsers: true
+    },
+    schemas: base.schemas
+  };
+}
+
 const backend = {
   apiBootstrap() {
     calls.push(['apiBootstrap', []]);
-    return { ok: true, data: bootstrapData() };
+    return { ok: true, data: identityJson(requestHeaders['x-codigo-usuario']) };
   },
   apiDayEntries(fecha) {
     calls.push(['apiDayEntries', [fecha]]);
@@ -284,50 +304,125 @@ const backend = {
   },
   apiIdentifyUser(codigo) {
     calls.push(['apiIdentifyUser', [codigo]]);
+    const code = String(codigo || '').trim().toUpperCase();
+    if (!code) return { ok: false, error: 'Selecciona un usuario.' };
+    if (code !== 'JP') {
+      return { ok: false, error: 'El código de usuario "' + code + '" no existe en la tabla Usuarios.' };
+    }
     return { ok: true, data: bootstrapData() };
   },
   apiForgetIdentity() {
     calls.push(['apiForgetIdentity', []]);
-    return { ok: true, data: bootstrapData() };
+    return { ok: true, data: identityJson('') };
   }
 };
 
-function runBuilder() {
-  let onSuccess = null;
-  let onFailure = null;
-  const proxy = new Proxy({}, {
-    get(target, prop) {
-      if (prop === 'withSuccessHandler') return (fn) => { onSuccess = fn; return proxy; };
-      if (prop === 'withFailureHandler') return (fn) => { onFailure = fn; return proxy; };
-      return function (...args) {
-        setTimeout(() => {
-          try {
-            const result = backend[prop](...args);
-            if (onSuccess) onSuccess(JSON.parse(JSON.stringify(result)));
-          } catch (error) {
-            if (onFailure) onFailure(error);
-          }
-        }, 0);
-      };
+/* ---------------------------------------------------------- Supabase falso */
+// Parámetros de cada función RPC, en el orden en que el cliente los manda.
+const RPC_PARAMS = {
+  api_bootstrap: [],
+  api_identify_user: ['codigo'],
+  api_forget_identity: [],
+  api_day_entries: ['fecha'],
+  api_save_time_entry: ['payload'],
+  api_list_entries: ['filtros'],
+  api_delete_time_entry: ['p_row'],
+  api_list_table: ['tabla'],
+  api_save_table_row: ['p_tabla', 'p_fila'],
+  api_delete_table_row: ['p_tabla', 'p_clave'],
+  api_project_detail: ['numero', 'page']
+};
+
+// Función RPC -> método del backend falso (los mismos nombres de Api.gs).
+const RPC_METHOD = {
+  api_bootstrap: 'apiBootstrap',
+  api_identify_user: 'apiIdentifyUser',
+  api_forget_identity: 'apiForgetIdentity',
+  api_day_entries: 'apiDayEntries',
+  api_save_time_entry: 'apiSaveTimeEntry',
+  api_list_entries: 'apiListEntries',
+  api_delete_time_entry: 'apiDeleteTimeEntry',
+  api_list_table: 'apiListTable',
+  api_save_table_row: 'apiSaveTableRow',
+  api_delete_table_row: 'apiDeleteTableRow',
+  api_project_detail: 'apiProjectDetail'
+};
+
+// Peticiones HTTP que hace el cliente: { url, fn, headers, body }.
+const requests = [];
+// Cabeceras de la petición en curso (el backend falso las consulta).
+let requestHeaders = {};
+
+function fakeResponse(status, payload) {
+  const text = JSON.stringify(payload === undefined ? null : payload);
+  return {
+    ok: status >= 200 && status < 300,
+    status: status,
+    text: () => Promise.resolve(text),
+    json: () => Promise.resolve(JSON.parse(text))
+  };
+}
+
+/**
+ * fetch falso: POST {url}/rest/v1/rpc/{fn} con los parámetros con nombre,
+ * igual que PostgREST. Un error del backend responde HTTP 400 con { message },
+ * que es lo que devuelve public.exigir() en Supabase.
+ */
+function fakeFetch(url, options) {
+  return new Promise((resolve) => setTimeout(() => {
+    const target = String(url);
+    const fn = target.split('/rest/v1/rpc/')[1] || '';
+    const body = (options && options.body) ? JSON.parse(options.body) : {};
+    const headers = (options && options.headers) || {};
+
+    requests.push({ url: target, fn: fn, headers: headers, body: body });
+    requestHeaders = headers;
+
+    const method = RPC_METHOD[fn];
+    const args = (RPC_PARAMS[fn] || []).map((name) => body[name]);
+
+    let status = 200;
+    let payload = null;
+    try {
+      if (!method) throw new Error('RPC inexistente: ' + fn);
+      const result = backend[method].apply(backend, args);
+      if (result && result.ok === false) {
+        status = 400;
+        payload = { message: result.error || 'Error del servidor.' };
+      } else {
+        payload = result && result.data !== undefined ? result.data : result;
+      }
+    } catch (error) {
+      status = 400;
+      payload = { message: error.message };
     }
-  });
-  return proxy;
+
+    resolve(fakeResponse(status, payload));
+  }, 0));
 }
 
 
 /* ---------------------------------------------------------- Contexto */
-const googleApi = {};
-Object.defineProperty(googleApi, 'run', {
-  // Cada acceso emula el objeto runner independiente de google.script.run.
-  get() { return runBuilder(); }
-});
+const storage = new Map();
+const localStorage = {
+  getItem(key) { return storage.has(key) ? storage.get(key) : null; },
+  setItem(key, value) { storage.set(key, String(value)); },
+  removeItem(key) { storage.delete(key); }
+};
+
+// Navegador que ya recordaba su usuario (tras identificarse una vez).
+storage.set('timesheet.codigoUsuario', 'JP');
 
 const sandbox = {
   console: console,
   setTimeout: setTimeout,
   clearTimeout: clearTimeout,
   document: document,
-  google: { script: googleApi }
+  fetch: fakeFetch,
+  localStorage: localStorage,
+  // Clave de ejemplo con el formato nuevo (publishable). La anon clásica (JWT)
+  // se prueba en el smoke test cambiando SUPABASE_CONFIG.anonKey.
+  SUPABASE_CONFIG: { url: 'https://demo.supabase.co', anonKey: 'sb_publishable_demo' }
 };
 const context = vm.createContext(sandbox);
 sandbox.window = context;
@@ -363,5 +458,7 @@ function check(label, condition, detail) {
   }
 }
 
-module.exports = { context, get, calls, check, failures, tick, sandbox, elements, backend, evalIn, setMissing };
+module.exports = {
+  context, get, calls, requests, storage, check, failures, tick, sandbox, elements, backend, evalIn, setMissing
+};
 

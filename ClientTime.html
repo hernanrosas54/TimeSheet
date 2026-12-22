@@ -280,7 +280,7 @@ window.TimePage = (function () {
       el('projectInput').classList.remove('is-invalid');
       state.project = project.value;
     } else if (item.proyecto) {
-      // El proyecto de la hoja ya no existe: se deja visible y marcado para no
+      // El proyecto de la tabla ya no existe: se deja visible y marcado para no
       // guardar por error con otro proyecto.
       el('projectInput').value = item.proyecto;
       el('projectInput').classList.add('is-invalid');
@@ -651,12 +651,12 @@ window.TimePage = (function () {
       Core.toast((editando ? 'Actualizado: ' : 'Guardado: ') + saved.proyecto + ' · ' + Core.formatMinutes(saved.minutos), 'success');
 
       // El servidor confirma con "updated" cuando corrigió la fila enviada. Si se
-      // envió "_row" y la respuesta no lo confirma, la copia desplegada de Api.gs
-      // es anterior al modo edición: agregó una fila nueva en lugar de corregirla.
+      // envió "_row" y la respuesta no lo confirma, la función RPC desplegada es
+      // anterior al modo edición: agregó una fila nueva en lugar de corregirla.
       if (filaEditada && result.updated !== true) {
         Core.toast('Se agregó un registro nuevo en lugar de corregir el de las ' +
-          payload.horaInicio + '.\nLa copia desplegada de Api.gs no aplica la corrección por "_row": ' +
-          'sube el proyecto completo al editor de Apps Script y vuelve a intentarlo.', 'error', 15000);
+          payload.horaInicio + '.\nLa función api_save_time_entry de Supabase no aplica la corrección por "_row": ' +
+          'aplica las migraciones de supabase/migrations y vuelve a intentarlo.', 'error', 15000);
       }
 
       // Preparar el siguiente registro: la hora fin pasa a ser la hora inicio.

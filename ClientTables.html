@@ -32,16 +32,16 @@ window.TablesPage = (function () {
 
   function hintFor(name) {
     if (name === 'Proyectos') {
-      return 'Haz clic en el nombre para editar el proyecto. El número se asigna automáticamente si lo dejas vacío y el número de cliente en 0 indica que no tiene empresa asociada. La flecha ▾ junto al número abre el detalle de horas del proyecto mes por mes. Haz clic en los encabezados de Horas Mes, Horas Mes Anterior u Horas Año para ordenar de mayor a menor y ver qué proyectos consumen más tiempo. Las horas se calculan desde la hoja Tiempos.';
+      return 'Haz clic en el nombre para editar el proyecto. El número se asigna automáticamente si lo dejas vacío y el número de cliente en 0 indica que no tiene empresa asociada. La flecha ▾ junto al número abre el detalle de horas del proyecto mes por mes. Haz clic en los encabezados de Horas Mes, Horas Mes Anterior u Horas Año para ordenar de mayor a menor y ver qué proyectos consumen más tiempo. Las horas se calculan desde la tabla Tiempos.';
     }
     if (name === 'Clientes') {
       return 'Haz clic en el nombre para editar el cliente. El número se asigna automáticamente si lo dejas vacío.';
     }
     if (name === 'Usuarios') {
-      return 'Haz clic en el nombre para editar el usuario. El código debe tener exactamente 2 letras y cualquiera de los 3 correos sirve para autorizar el acceso.';
+      return 'Haz clic en el nombre para editar el usuario. El código debe tener exactamente 2 letras y es el que se elige al entrar en la aplicación.';
     }
     if (name === 'TiposActividad') {
-      return 'Haz clic en el tipo para editarlo. Esta lista alimenta el desplegable de tipos de actividad y la validación de la hoja Tiempos.';
+      return 'Haz clic en el tipo para editarlo. Esta lista alimenta el desplegable de tipos de actividad y la validación de la tabla Tiempos.';
     }
     return '';
   }

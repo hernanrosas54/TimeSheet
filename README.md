@@ -1,9 +1,16 @@
-# Control de Tiempo (Google Apps Script)
+# Control de Tiempo
 
-Aplicación web de registro de horas construida sobre Google Sheets + Apps Script.
-Permite identificar al usuario por su correo, registrar tiempos contra proyectos y
-tipos de actividad, y administrar las tablas maestras (Proyectos, Clientes,
+Aplicación web de registro de horas. El cliente es HTML+JS estático y habla
+directo con **Supabase (Postgres + PostgREST)**: cada operación es una función
+RPC (`/rest/v1/rpc/api_xxx`) que devuelve el JSON que la interfaz espera. El usuario
+se identifica eligiendo su código de 2 letras, registra tiempos contra proyectos y
+tipos de actividad y administra las tablas maestras (Proyectos, Clientes,
 Usuarios y Tipos de Actividad).
+
+> La versión anterior vivía en Google Sheets + Apps Script (`Code.gs`, `Api.gs`,
+> `Auth.gs`, `Data.gs`, `Setup.gs`, `Config.gs`, `Utils.gs`); esos archivos siguen
+> en el repo solo para servir el HTML con `doGet`. Los detalles de la migración
+> están en [MIGRACION-SUPABASE.md](MIGRACION-SUPABASE.md).
 
 ## Características
 
@@ -46,43 +53,61 @@ Usuarios y Tipos de Actividad).
   100 en 100 y avisa cuando un mes queda repartido entre dos páginas.
 - **Edición de tablas** mediante el enlace del nombre; las columnas calculadas
   nunca se envían al servidor.
-- **Datos en Google Sheets**: el script crea la hoja `Control de Tiempo` con las
-  cinco tablas y guarda el `SPREADSHEET_ID` en las propiedades del script. Las
-  actividades frecuentes se editan a mano en la pestaña `Recurrentes`.
+- **Datos en Supabase**: las tablas `clientes`, `proyectos`, `usuarios`,
+  `tipos_actividad`, `tiempos` y `recurrentes` viven en Postgres con RLS activo y
+  sin permisos directos para `anon`; solo se entra por las RPC. Las actividades
+  frecuentes se editan a mano en la tabla `recurrentes`.
+- **Identidad sin contraseña**: el código de usuario (2 letras) se recuerda en el
+  navegador (`localStorage`) y viaja en la cabecera `x-codigo-usuario`; la RPC lo
+  valida contra `usuarios`.
 - **Sin dependencias externas** en el cliente ni en las pruebas (DOM simulado).
 
 ## Estructura
 
 | Archivo | Contenido |
 |---|---|
-| `Code.gs` | `doGet`, inclusión de parciales HTML. |
-| `Config.gs` | Constantes, hojas, esquema (`SCHEMA`) y columnas calculadas. |
-| `Utils.gs` | Utilidades de fechas, texto y minutos. |
-| `Auth.gs` | Identificación del usuario por correo. |
-| `Data.gs` | Lectura/escritura de hojas y saneamiento de filas. |
-| `Api.gs` | API expuesta a `google.script.run` (listados, guardado, totales y detalle por proyecto). |
-| `Setup.gs` | Siembra inicial de la hoja y validaciones. |
-| `Index.html` | Marcado principal y favicon (data URI). |
+| `supabase/migrations/0001_schema.sql` | Tablas, RLS activo y sin permisos para `anon`/`authenticated`. |
+| `supabase/migrations/0002_utilidades.sql` | Utilidades internas (fechas, horas, redondeo, `exigir`). |
+| `supabase/migrations/0003_api_tiempos.sql` | Vista `tiempos_detalle` y RPC de registros de tiempo. |
+| `supabase/migrations/0004_api_tablas.sql` | RPC de tablas maestras (Clientes, Proyectos, Usuarios, Tipos) y detalle de proyecto. |
+| `supabase/migrations/0005_auth.sql` | Identidad por código de usuario, esquemas y `api_bootstrap`. |
+| `supabase/seed_minimo.sql` | Datos de ejemplo para la primera prueba (no es migración). |
+| `supabase/datos_reales.sql` | Volcado de los datos reales de la hoja (catálogos + 1991 tiempos). Se pega en el editor SQL. |
+| `supabase/datos_reales.INFORME.md` | Ajustes aplicados al migrar la hoja y comprobación de totales por proyecto. |
+| `supabase/tools/gen-datos-reales.js` | Genera `datos_reales.sql` e informe a partir de `supabase/datos/Tiempos.csv`. |
+| `supabase/datos/Tiempos.csv` | Copia de la pestaña Tiempos de la hoja (fuente del generador). |
+| `Index.html` | Marcado principal, favicon (data URI) y `window.SUPABASE_CONFIG`. |
 | `Styles.html` | Estilos (Tailwind + clases propias como `.link-cell`). |
-| `ClientCore.html` | Estado, utilidades y mensajes del cliente. |
+| `ClientCore.html` | Estado, utilidades, mensajes y el puente `fetch` → RPC (`Core.rpc`). |
 | `ClientApp.html` | Arranque, identificación, pestañas y catálogos. |
 | `ClientTime.html` | Registro de horas del día. |
 | `ClientBulk.html` | Captura múltiple: varios bloques del mismo día en una sola pantalla. |
 | `ClientTables.html` | Listado y edición de las tablas maestras y detalle (drill down) de proyectos. |
+| `Code.gs` | `doGet` e inclusión de parciales HTML (sin API: el cliente ya no lo usa). |
+| `Config.gs`, `Utils.gs`, `Auth.gs`, `Data.gs`, `Api.gs`, `Setup.gs` | Código heredado de la versión Sheets/Apps Script; se conserva como referencia mientras se valida Supabase. |
 | `tests/` | Pruebas del cliente en Node (`node tests/client.smoke.js`). |
 | `assets/favicon.svg` | Fuente editable del icono (no se sube a Apps Script). |
 | `DEPLOY.md` | Vinculación con clasp, despliegue y notas de favicon. |
+| `MIGRACION-SUPABASE.md` | Qué hace cada migración, configuración, seguridad y limitaciones. |
 
 ## Puesta en marcha
 
+1. Crear el proyecto de Supabase y aplicar `supabase/migrations/0001` → `0005` en
+   orden (editor SQL o `supabase db push`).
+2. Escribir la URL y la clave pública del proyecto (`sb_publishable_…` o la anon
+   clásica `eyJ…`) en `window.SUPABASE_CONFIG` (`Index.html`).
+3. Cargar al menos un usuario (código de 2 letras) y los catálogos.
+4. Servir el HTML: `clasp -u hrosas push -f` y la implementación web de siempre, o
+   cualquier hosting estático.
+
 ```powershell
 clasp -u hrosas push -f                         # sube los 15 archivos del proyecto
-node tests/client.smoke.js                      # 146 comprobaciones del cliente
+node tests/client.smoke.js                      # 170 comprobaciones del cliente
 ```
 
-Tras el push, ejecutar `setupTimeSheet` una vez en el editor de Apps Script y
-publicar la aplicación web (*Implementar → Nueva implementación → Aplicación web*).
-Los detalles (script ID, cuenta autorizada, permisos, favicon) están en
+Los detalles de la migración (mapa de RPC, seguridad, verificación con
+`Invoke-RestMethod`) están en [MIGRACION-SUPABASE.md](MIGRACION-SUPABASE.md); los
+del despliegue con clasp (script ID, cuenta autorizada, permisos, favicon) en
 [DEPLOY.md](DEPLOY.md).
 
 ## Pruebas
@@ -91,5 +116,8 @@ Los detalles (script ID, cuenta autorizada, permisos, favicon) están en
 node tests/client.smoke.js
 ```
 
-Ejecuta los parciales HTML en Node con un DOM simulado y un `google.script.run`
-falso. Salida esperada: `Todas las comprobaciones pasaron.` y código 0.
+Ejecuta los parciales HTML en Node con un DOM simulado, un `fetch` falso que
+enruta cada RPC de Supabase a un backend falso y un `localStorage` en memoria.
+Comprueba también que cada `Core.call` tenga su RPC, que el nombre de cada RPC
+exista en `supabase/migrations/*.sql` y que sus parámetros coincidan con la firma
+en SQL. Salida esperada: `Todas las comprobaciones pasaron.` y código 0.

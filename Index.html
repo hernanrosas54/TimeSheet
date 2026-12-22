@@ -28,6 +28,24 @@
       }
     };
   </script>
+  <!--
+    Supabase (Camino B): el navegador llama directo a las RPC del proyecto.
+    Rellena la URL y la clave pública de tu proyecto (Project Settings → API
+    Keys, o el botón Connect) y aplica las migraciones de supabase/migrations
+    antes de abrir la app.
+    En "anonKey" vale tanto la publishable key (sb_publishable_…) como la anon
+    clásica (eyJ…): el cliente detecta cuál es y ajusta las cabeceras.
+    Nunca pongas aquí la service_role / sb_secret_: esa se salta las RLS.
+    La clave pública es pública por diseño: la protección la dan las RLS y las
+    RPC SECURITY DEFINER (las tablas no son accesibles sin pasar por ellas).
+    Ver MIGRACION-SUPABASE.md.
+  -->
+  <script>
+    window.SUPABASE_CONFIG = {
+      url: 'https://jtrbzgnwonqaxmmskzyy.supabase.co',
+      anonKey: 'sb_publishable_O5tmBSeSdL1mD49tIh9iDw_a78uDYVk'
+    };
+  </script>
   <?!= include('Styles'); ?>
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-800 antialiased">
@@ -326,7 +344,7 @@
     </main>
 
     <footer class="mx-auto w-full max-w-6xl px-4 pb-8 pt-2 text-center text-xs text-slate-400">
-      Control de Tiempo · Google Apps Script + Google Sheets
+      Control de Tiempo · Supabase + Postgres
     </footer>
   </div>
 

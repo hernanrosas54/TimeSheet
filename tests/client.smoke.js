@@ -22,13 +22,88 @@ const { context, get, calls, check, failures, tick } = env;
   check('ids del JS presentes en Index.html', unresolved.length === 0, unresolved.join(', '));
   check('sin boton duplicado de hora actual', index.indexOf('id="btnNow"') === -1);
 
-  // 1) Arranque: identificacion por correo y pantalla principal.
+  // 0b) Puente con Supabase: Core.call ya no usa google.script.run, cada
+  //     metodo tiene su RPC y cada RPC existe en las migraciones con los
+  //     mismos parametros (asi un rename en el SQL no pasa inadvertido).
+  const clientFiles = ['ClientCore.html', 'ClientTime.html', 'ClientBulk.html', 'ClientTables.html', 'ClientApp.html'];
+  const conGoogle = clientFiles.filter((file) => /google\.script/.test(fs.readFileSync(path.join(root, file), 'utf8')));
+  check('el cliente ya no usa google.script.run', conGoogle.length === 0, conGoogle.join(', '));
+
+  const migraciones = path.join(root, 'supabase', 'migrations');
+  const sql = fs.readdirSync(migraciones)
+    .filter((file) => file.endsWith('.sql'))
+    .map((file) => fs.readFileSync(path.join(migraciones, file), 'utf8'))
+    .join('\n');
+
+  const usados = new Set();
+  clientFiles.forEach((file) => {
+    const text = fs.readFileSync(path.join(root, file), 'utf8');
+    const re = /Core\.call\(\s*'([A-Za-z0-9_]+)'/g;
+    let match;
+    while ((match = re.exec(text))) usados.add(match[1]);
+  });
+
+  const rpc = env.evalIn('Core.rpc');
+  const sinRpc = Array.from(usados).filter((name) => !rpc[name]);
+  check('todo Core.call tiene su RPC declarada', sinRpc.length === 0, sinRpc.join(', '));
+
+  const sinSql = Object.keys(rpc).filter((name) => {
+    return !new RegExp('function\\s+public\\.' + rpc[name].fn + '\\s*\\(', 'i').test(sql);
+  });
+  check('cada RPC existe en supabase/migrations', sinSql.length === 0, sinSql.join(', '));
+
+  const paramsMal = Object.keys(rpc).filter((name) => {
+    const spec = rpc[name];
+    const sig = sql.match(new RegExp('function\\s+public\\.' + spec.fn + '\\s*\\(([^)]*)\\)', 'i'));
+    if (!sig) return true;
+    const names = sig[1].split(',')
+      .map((part) => part.trim().split(/\s+/)[0])
+      .filter(Boolean);
+    return names.join(',') !== spec.params.join(',');
+  });
+  check('parametros con nombre iguales al SQL', paramsMal.length === 0, paramsMal.join(', '));
+
+  // 1) Arranque: identificacion por codigo recordado y pantalla principal.
   await tick(120);
   check('boot oculta #bootScreen', get('bootScreen').classList.contains('hidden'));
   check('boot muestra #appShell', !get('appShell').classList.contains('hidden'), get('appShell').classList.value);
   check('usuario en badge', /JP/.test(get('userBadge').textContent) && /Juan/.test(get('userBadge').textContent), get('userBadge').textContent);
-  check('enlace a la hoja', get('sheetLink').href === 'https://docs.google.com/spreadsheets/d/x', String(get('sheetLink').href));
+  check('sin enlace a la hoja de calculo', get('sheetLink').classList.contains('hidden'), get('sheetLink').classList.value);
   check('tabs renderizados', /data-page="time"/.test(get('tabs').innerHTML) && /data-page="entries"/.test(get('tabs').innerHTML), get('tabs').innerHTML.slice(0, 120));
+
+  // 1b) Llamadas HTTP a Supabase: URL de la RPC, anon key y codigo de usuario.
+  const bootReq = env.requests[0] || { fn: '', url: '', headers: {} };
+  check('el arranque llama a la RPC api_bootstrap',
+    bootReq.fn === 'api_bootstrap' && bootReq.url === 'https://demo.supabase.co/rest/v1/rpc/api_bootstrap',
+    bootReq.url);
+  check('todas las peticiones van a /rest/v1/rpc/',
+    env.requests.length > 0 && env.requests.every((r) => r.url.indexOf('https://demo.supabase.co/rest/v1/rpc/') === 0),
+    JSON.stringify(env.requests.slice(0, 2).map((r) => r.url)));
+  check('clave publishable solo en apikey, sin Authorization',
+    env.requests.every((r) => r.headers.apikey === 'sb_publishable_demo' && !('Authorization' in r.headers)),
+    JSON.stringify(bootReq.headers));
+  check('cabecera x-codigo-usuario en todas las llamadas',
+    env.requests.every((r) => r.headers['x-codigo-usuario'] === 'JP'),
+    JSON.stringify(env.requests.map((r) => r.headers['x-codigo-usuario'])));
+  check('codigo recordado en localStorage y en Core',
+    env.storage.get('timesheet.codigoUsuario') === 'JP' && env.evalIn('Core.getUserCode()') === 'JP',
+    String(env.storage.get('timesheet.codigoUsuario')) + ' / ' + env.evalIn('Core.getUserCode()'));
+
+  // 1c) La anon key clasica (JWT eyJ...) si viaja tambien en Authorization.
+  const jwtDemo = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo.firma';
+  const claveOriginal = context.SUPABASE_CONFIG.anonKey;
+  context.SUPABASE_CONFIG.anonKey = jwtDemo;
+  await env.evalIn('Core.call("apiDayEntries", "2026-11-04")');
+  const conJwt = env.requests[env.requests.length - 1];
+  check('anon key clasica (JWT) se manda en apikey y en Authorization',
+    conJwt.headers.apikey === jwtDemo && conJwt.headers.Authorization === 'Bearer ' + jwtDemo,
+    JSON.stringify(conJwt.headers));
+  context.SUPABASE_CONFIG.anonKey = claveOriginal;
+  await env.evalIn('Core.call("apiDayEntries", "2026-11-04")');
+  const sinJwt = env.requests[env.requests.length - 1];
+  check('al volver a la publishable desaparece Authorization',
+    sinJwt.headers.apikey === 'sb_publishable_demo' && !('Authorization' in sinJwt.headers),
+    JSON.stringify(sinJwt.headers));
 
   // 2) Carga del dia y totales.
   check('apiDayEntries llamado', calls.some((c) => c[0] === 'apiDayEntries'));
@@ -219,6 +294,14 @@ const { context, get, calls, check, failures, tick } = env;
   check('recurrente se reinicia al guardar', get('recurringSelect').value === '', get('recurringSelect').value);
   check('sin error en formulario', get('formError').classList.contains('hidden'), get('formError').textContent);
 
+  // 4b) Parametros con nombre: el payload viaja como { payload: {...} }.
+  const saveReq = env.requests.filter((r) => r.fn === 'api_save_time_entry').slice(-1)[0];
+  check('parametros con nombre en api_save_time_entry',
+    !!saveReq && Object.keys(saveReq.body).join(',') === 'payload' &&
+      saveReq.body.payload.actividad === 'Maquetado home' &&
+      saveReq.body.payload.proyecto === '15',
+    JSON.stringify(saveReq && saveReq.body));
+
   // 5) Validaciones del formulario.
   get('projectInput').value = '15';
   get('typeInput').value = 'Programacion';
@@ -407,6 +490,10 @@ const { context, get, calls, check, failures, tick } = env;
   check('detalle pide el proyecto al servidor',
     !!detailCall && detailCall[1][0] === '15' && detailCall[1][1] === 1,
     detailCall ? JSON.stringify(detailCall[1]) : 'sin llamada');
+  const detailReq = env.requests.filter((r) => r.fn === 'api_project_detail').slice(-1)[0];
+  check('parametros numero y page en el detalle',
+    !!detailReq && detailReq.body.numero === '15' && detailReq.body.page === 1,
+    JSON.stringify(detailReq && detailReq.body));
   check('panel ancho para el detalle', detailPanel.classList.contains('modal-wide'));
   check('encabezado con los cuatro totales y el detalle',
     /Proyecto</.test(detailHtml) && /Horas en el mes</.test(detailHtml) &&
@@ -500,7 +587,27 @@ const { context, get, calls, check, failures, tick } = env;
   check('apiForgetIdentity llamado', calls.slice(beforeSwitch).some((c) => c[0] === 'apiForgetIdentity'));
   check('vuelve a pantalla de identificacion', !get('page-identity').classList.contains('hidden'), get('page-identity').classList.value);
 
-  // 10b) Api.gs desactualizado: el cliente envia "_row" pero el servidor responde
+  // 10c) Cambiar de usuario borra el codigo recordado en el navegador.
+  check('cambiar usuario borra el codigo recordado',
+    !env.storage.has('timesheet.codigoUsuario') && env.evalIn('Core.getUserCode()') === '',
+    String(env.storage.get('timesheet.codigoUsuario')) + ' / ' + env.evalIn('Core.getUserCode()'));
+  check('identificacion ofrece la lista de usuarios',
+    /JP · Juan Perez/.test(get('identitySelect').innerHTML), get('identitySelect').innerHTML.slice(0, 160));
+
+  // 10d) Identificarse otra vez: se guarda el codigo y vuelve a viajar en la cabecera.
+  get('identitySelect').value = 'JP';
+  get('btnIdentify').dispatch('click');
+  await tick(160);
+  check('identificar guarda el codigo en localStorage',
+    env.storage.get('timesheet.codigoUsuario') === 'JP', String(env.storage.get('timesheet.codigoUsuario')));
+  check('identificar vuelve a la pantalla principal',
+    !get('page-time').classList.contains('hidden') && /JP/.test(get('userBadge').textContent),
+    get('userBadge').textContent);
+  const trasIdentificar = env.requests.slice(-1)[0] || { headers: {} };
+  check('las llamadas siguientes llevan el codigo en la cabecera',
+    trasIdentificar.headers['x-codigo-usuario'] === 'JP', JSON.stringify(trasIdentificar.headers));
+
+  // 10b) RPC desactualizada: el cliente envia "_row" pero el servidor responde
   //      como un alta (sin "updated"). Debe avisarse en vez de dar por corregido.
   const fakeEntry = {
     _row: 9, proyecto: '15', tipoActividad: 'Programacion', actividad: 'Maquetado',
@@ -520,7 +627,8 @@ const { context, get, calls, check, failures, tick } = env;
   env.backend.apiSaveTimeEntry = originalSave;
   const avisos = get('toasts').children.slice(toastsBefore)
     .map((item) => item.innerHTML).join(' | ');
-  check('detecta servidor sin soporte de _row', /Api\.gs/.test(avisos), avisos.slice(0, 120));
+  check('detecta servidor sin soporte de _row',
+    /api_save_time_entry/.test(avisos) && /supabase\/migrations/.test(avisos), avisos.slice(0, 200));
   check('payload de la edicion llevaba _row', calls.slice(-1)[0][1][0]._row === 9, JSON.stringify(calls.slice(-1)[0][1][0]));
 
   // 11) HTML de otra version: si el aviso de edicion no existe, nada debe fallar.
@@ -538,6 +646,46 @@ const { context, get, calls, check, failures, tick } = env;
   }
   env.setMissing([]);
   check('HTML sin aviso de edicion no rompe el arranque', errorSinAviso === '', errorSinAviso);
+
+  // 12) Errores de Postgres (HTTP 400 con { message }): el mensaje de
+  //     public.exigir() llega tal cual al cliente como Error.
+  let mensajeError = '';
+  try {
+    await env.evalIn('Core.call("apiIdentifyUser", "ZZ")');
+  } catch (error) {
+    mensajeError = error.message;
+  }
+  check('error 400 del servidor llega con su mensaje',
+    /no existe en la tabla Usuarios/.test(mensajeError), mensajeError);
+
+  let mensajeSinMigrar = '';
+  try {
+    await env.evalIn('Core.call("apiInexistente")');
+  } catch (error) {
+    mensajeSinMigrar = error.message;
+  }
+  check('metodo sin migrar avisa claro', /sin migrar a Supabase/.test(mensajeSinMigrar), mensajeSinMigrar);
+
+  // 13) Arranque con un codigo recordado que ya no existe en Usuarios: el
+  //     servidor responde IDENTIFY sin usuario y el cliente descarta el codigo
+  //     para no seguir mandandolo en la cabecera.
+  env.storage.set('timesheet.codigoUsuario', 'ZZ');
+  env.evalIn('Core.setUserCode("ZZ")');
+  const antesBoot = env.requests.length;
+  context.App.boot();
+  await tick(160);
+  const bootZz = env.requests.slice(antesBoot)[0] || { fn: '', headers: {} };
+  check('el bootstrap llevaba el codigo obsoleto',
+    bootZz.fn === 'api_bootstrap' && bootZz.headers['x-codigo-usuario'] === 'ZZ',
+    JSON.stringify(bootZz.headers));
+  check('bootstrap sin usuario muestra la identificacion',
+    !get('page-identity').classList.contains('hidden') && get('bootScreen').classList.contains('hidden'),
+    get('page-identity').classList.value + ' / ' + get('bootScreen').classList.value);
+  check('codigo obsoleto se borra del navegador y de Core',
+    !env.storage.has('timesheet.codigoUsuario') && env.evalIn('Core.getUserCode()') === '',
+    String(env.storage.get('timesheet.codigoUsuario')) + ' / ' + env.evalIn('Core.getUserCode()'));
+  check('usuario del estado vacio tras el arranque sin codigo valido',
+    env.evalIn('Core.state.user') === null, JSON.stringify(env.evalIn('Core.state.user')));
 
   console.log('');
   if (failures.length) {

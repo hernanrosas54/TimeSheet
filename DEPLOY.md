@@ -29,7 +29,9 @@ Si alguna vez hay que reautenticar: `clasp login --user hrosas`.
 `Setup.gs`, `Utils.gs`, `Index.html`, `Styles.html`, `ClientApp.html`,
 `ClientBulk.html`, `ClientCore.html`, `ClientTables.html`, `ClientTime.html`.
 
-Quedan fuera: `tests/**`, `*.md`, `.clasp.json`, `.claspignore`.
+Quedan fuera: `tests/**`, `supabase/**`, `assets/**`, `*.md`, `.clasp.json`,
+`.claspignore`. Las migraciones SQL nunca se suben a Apps Script: se aplican en
+Supabase (ver [MIGRACION-SUPABASE.md](MIGRACION-SUPABASE.md)).
 
 ## Verificar que el push subió TODO (evita versiones mezcladas)
 
@@ -69,7 +71,15 @@ Todo debe salir `IGUAL`. Si alguno sale `DIFERENTE`, repetir
 
 ## Pasos posteriores al push (una sola vez)
 
-1. **Inicializar la hoja**: en el editor de Apps Script
+0. **Backend en Supabase** (necesario desde la migración): aplicar
+   `supabase/migrations/0001` → `0005` en orden y escribir la URL y la clave
+   pública del proyecto (`sb_publishable_…` o la anon clásica) en
+   `window.SUPABASE_CONFIG` de `Index.html` **antes** del push.
+   Si el bloque sigue con los valores de ejemplo, la app avisa «Falta configurar
+   Supabase…» en lugar de arrancar. El detalle está en
+   [MIGRACION-SUPABASE.md](MIGRACION-SUPABASE.md).
+1. **Inicializar la hoja** (solo versión heredada con Google Sheets): en el
+   editor de Apps Script
    (https://script.google.com/home/projects/1aYlN8DaaBzpc2Q0zQNRuwoxirfgNGg_KOtPFVV0Q6kDEA3ziFZ4P-7_0/edit)
    elegir la función `setupTimeSheet` → **Ejecutar** y autorizar los permisos.
    Crea la hoja `Control de Tiempo` con las 5 tablas, siembra los tipos de
@@ -147,5 +157,5 @@ y reemplazar el `href` del `<link type="image/svg+xml">` en `Index.html`.
 ## Pruebas locales antes de cada push
 
 ```powershell
-node tests/client.smoke.js   # 146 comprobaciones del cliente (debe salir EXIT=0)
+node tests/client.smoke.js   # 170 comprobaciones del cliente (debe salir EXIT=0)
 ```

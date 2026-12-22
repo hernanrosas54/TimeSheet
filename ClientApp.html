@@ -52,18 +52,11 @@ window.App = (function () {
     let enabled = users.length > 0;
 
     if (identity.reason === 'NO_USERS') {
-      message = 'Todavía no hay usuarios registrados. Abre la hoja de cálculo y agrega al menos ' +
-        'un usuario en la tabla Usuarios (código de 2 letras, nombre y correo).';
-      enabled = false;
-    } else if (identity.reason === 'EMAIL_NOT_AUTHORIZED') {
-      message = 'La cuenta ' + identity.email + ' no está registrada en la tabla Usuarios. ' +
-        'Pide al administrador que agregue tu correo o entra con una cuenta autorizada.';
+      message = 'Todavía no hay usuarios registrados. Agrega al menos un usuario en la tabla ' +
+        'Usuarios (código de 2 letras y nombre) desde el administrador de la base de datos.';
       enabled = false;
     } else if (identity.reason === 'IDENTIFY') {
-      message = identity.emailVisible
-        ? 'Tu cuenta (' + identity.email + ') todavía no está vinculada a un usuario. ' +
-          'Elige tu nombre en la lista para recordar la identificación en este navegador.'
-        : 'No fue posible leer tu cuenta de Google desde el navegador. Elige tu nombre en la lista.';
+      message = 'Elige tu nombre en la lista para recordar la identificación en este navegador.';
     }
 
     blocked.textContent = message;
@@ -97,8 +90,8 @@ window.App = (function () {
     el('userBadge').className = 'text-xs font-medium text-slate-600';
     el('btnSwitchUser').classList.remove('hidden');
 
-    // Cambio de usuario explícito: aunque el correo siga vinculado, se muestra
-    // la pantalla de identificación para elegir otro usuario.
+    // Cambio de usuario explícito: aunque el navegador recuerde el código, se
+    // muestra la pantalla de identificación para elegir otro usuario.
     if (Core.state.page === 'identity') {
       showIdentityPage();
       return;
@@ -116,6 +109,9 @@ window.App = (function () {
     try {
       const data = await Core.call('apiBootstrap');
       applyBootstrap(data);
+      // Código recordado que ya no existe en la tabla Usuarios: se descarta para
+      // no seguir mandándolo en la cabecera.
+      if (!Core.state.user && Core.getUserCode()) Core.setUserCode('');
       startApp();
     } catch (error) {
       const screen = el('bootScreen');
@@ -158,11 +154,14 @@ window.App = (function () {
       applyBootstrap(data);
 
       if (!Core.state.user) {
+        Core.setUserCode('');
         Core.toast('No se pudo identificar el usuario. Revisa la tabla Usuarios.', 'error');
         renderIdentity();
         return;
       }
 
+      // Se recuerda el código en este navegador: viaja en cada llamada.
+      Core.setUserCode(Core.state.user.codigo);
       Core.state.page = 'time';
       startApp();
       Core.toast('Bienvenido, ' + Core.state.user.nombre + '.', 'success');
@@ -184,14 +183,11 @@ window.App = (function () {
 
     try {
       const data = await Core.call('apiForgetIdentity');
+      // Se olvida el código recordado: las siguientes llamadas van sin usuario.
+      Core.setUserCode('');
       applyBootstrap(data);
       Core.state.page = 'identity';
       startApp();
-
-      if (Core.state.user) {
-        Core.toast('Tu correo está vinculado a ' + Core.state.user.codigo +
-          ', por eso sigues identificado automáticamente.', 'info');
-      }
     } catch (error) {
       Core.toast(error.message, 'error');
     }
